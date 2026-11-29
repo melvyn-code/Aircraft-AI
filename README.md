@@ -2,7 +2,7 @@
 
 ## Présentation du projet
 
-Aircraft-AI est un projet réalisé dans le cadre du cours d'introduction à l'intelligence artificielle. Son objectif est de développer un programme capable de détecter et d'identifier automatiquement des avions militaires à partir d'images.
+Aircraft-AI est un projet réalisé dans le cadre du cours d'introduction au monde IA. Son objectif est de développer un programme capable de détecter et d'identifier automatiquement des avions militaires à partir d'images.
 
 Le projet repose sur l'utilisation de deux intelligences artificielles complémentaires, permettant de réaliser deux tâches différentes : la détection et la classification des avions.
 
