@@ -284,25 +284,15 @@ def analyser_image(
             pourcentage_classification = (
                 confiance_classification * 100
             )
-            pourcentage_detection = (
-                confiance_detection * 100
-            )
-
-            # Étiquette visible au-dessus du rectangle
-            label = (
-                f"{classe} | "
-                f"Classe {pourcentage_classification:.1f}% | "
-                f"Détection {pourcentage_detection:.1f}%"
-            )
+            # Étiquette concise : classe + confiance de classification
+            # Sans texte explicatif et sans pourcentage de détection
+            label = f"{classe} {pourcentage_classification:.1f}%"
 
             # Enregistrer les scores et les coordonnées dans le JSON
             detections_json.append({
                 "class": classe,
                 "confidence_classification": round(
                     confiance_classification, 6
-                ),
-                "confidence_detection": round(
-                    confiance_detection, 6
                 ),
                 "coordinates": {
                     "xmin": x1,
