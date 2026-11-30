@@ -203,7 +203,17 @@ def analyser_image(
     preprocessing,
     seuil_detection
 ):
+    """
+    Détecte les avions avec YOLO puis les classe avec ResNet50.
 
+    Le label affiché contient :
+    - la classe prédite ;
+    - la confiance de classification ResNet50 ;
+    - la confiance de détection YOLO.
+
+    Les scores sont des confiances du modèle, pas des garanties
+    de probabilité de justesse.
+    """
     image_originale = image_pil.convert("RGB")
     image_annotee = image_originale.copy()
 
@@ -211,7 +221,6 @@ def analyser_image(
     police = obtenir_police(18)
 
     largeur, hauteur = image_originale.size
-
     detections_json = []
 
     # Détection YOLO
@@ -222,46 +231,32 @@ def analyser_image(
     )
 
     for resultat in resultats:
-
         if resultat.boxes is None:
             continue
 
         for boite in resultat.boxes:
-
             coords = boite.xyxy[0].tolist()
-
             x1, y1, x2, y2 = [
-                int(round(v))
-                for v in coords
+                int(round(v)) for v in coords
             ]
 
-            # Sécurisation des coordonnées
-            x1 = max(
-                0,
-                min(x1, largeur - 1)
+            # Sécuriser les coordonnées dans l'image
+            x1 = max(0, min(x1, largeur - 1))
+            y1 = max(0, min(y1, hauteur - 1))
+            x2 = max(x1 + 1, min(x2, largeur))
+            y2 = max(y1 + 1, min(y2, hauteur))
+
+            # Confiance de détection YOLO (0 à 1)
+            confiance_detection = float(
+                boite.conf[0].item()
             )
 
-            y1 = max(
-                0,
-                min(y1, hauteur - 1)
-            )
-
-            x2 = max(
-                x1 + 1,
-                min(x2, largeur)
-            )
-
-            y2 = max(
-                y1 + 1,
-                min(y2, hauteur)
-            )
-
-            # Découpage de l'avion
+            # Découper l'avion détecté
             crop = image_originale.crop(
                 (x1, y1, x2, y2)
             )
 
-            if crop.width == 0 or crop.height == 0:
+            if crop.width <= 0 or crop.height <= 0:
                 continue
 
             # Préparation pour ResNet50
@@ -269,25 +264,46 @@ def analyser_image(
                 crop
             ).unsqueeze(0).to(DEVICE)
 
-            # Classification
+            # Classification et calcul des probabilités
             with torch.no_grad():
+                logits = modele_classification(entree)
+                probabilites = torch.softmax(logits, dim=1)
 
-                logits = modele_classification(
-                    entree
+                confiance_tensor, indice_tensor = torch.max(
+                    probabilites,
+                    dim=1
                 )
 
-                indice = int(
-                    torch.argmax(
-                        logits,
-                        dim=1
-                    ).item()
+                indice = int(indice_tensor.item())
+                confiance_classification = float(
+                    confiance_tensor.item()
                 )
 
             classe = str(categories[indice])
 
-            # Enregistrement des résultats
+            pourcentage_classification = (
+                confiance_classification * 100
+            )
+            pourcentage_detection = (
+                confiance_detection * 100
+            )
+
+            # Étiquette visible au-dessus du rectangle
+            label = (
+                f"{classe} | "
+                f"Classe {pourcentage_classification:.1f}% | "
+                f"Détection {pourcentage_detection:.1f}%"
+            )
+
+            # Enregistrer les scores et les coordonnées dans le JSON
             detections_json.append({
                 "class": classe,
+                "confidence_classification": round(
+                    confiance_classification, 6
+                ),
+                "confidence_detection": round(
+                    confiance_detection, 6
+                ),
                 "coordinates": {
                     "xmin": x1,
                     "ymin": y1,
@@ -296,47 +312,47 @@ def analyser_image(
                 }
             })
 
-            # Annotation de l'image
             couleur = (56, 248, 165)
 
+            # Rectangle de détection
             dessin.rectangle(
                 (x1, y1, x2, y2),
                 outline=couleur,
                 width=3
             )
 
+            # Dimensions réelles du texte
             bbox_texte = dessin.textbbox(
-                (x1, y1),
-                classe,
+                (0, 0),
+                label,
                 font=police
             )
+            largeur_texte = bbox_texte[2] - bbox_texte[0]
+            hauteur_texte = bbox_texte[3] - bbox_texte[1]
 
-            largeur_texte = (
-                bbox_texte[2] - bbox_texte[0]
-            )
+            marge = 5
+            hauteur_fond = hauteur_texte + marge * 2
+            largeur_fond = largeur_texte + marge * 2
 
-            hauteur_texte = (
-                bbox_texte[3] - bbox_texte[1]
-            )
-
-            haut_texte = max(
-                0,
-                y1 - hauteur_texte - 8
-            )
+            # Positionner le label au-dessus de la boîte,
+            # ou à l'intérieur si le haut de l'image est atteint.
+            haut_texte = y1 - hauteur_fond
+            if haut_texte < 0:
+                haut_texte = y1
 
             dessin.rectangle(
                 (
                     x1,
                     haut_texte,
-                    x1 + largeur_texte + 10,
-                    y1
+                    min(largeur, x1 + largeur_fond),
+                    min(hauteur, haut_texte + hauteur_fond)
                 ),
                 fill=couleur
             )
 
             dessin.text(
-                (x1 + 5, haut_texte + 2),
-                classe,
+                (x1 + marge, haut_texte + marge),
+                label,
                 fill=(7, 20, 38),
                 font=police
             )
@@ -591,9 +607,10 @@ def analyser_fichiers(
 
             nombre_traite += 1
 
+            pourcentage = nombre_traite / nombre_total * 100
             statut.text(
-                f"Analyse {nombre_traite}/{nombre_total} : "
-                f"{fichier.name}"
+                f"Analyse {nombre_traite}/{nombre_total} "
+                f"({pourcentage:.1f} %) : {fichier.name}"
             )
 
             ok, erreur = traiter_image(
@@ -636,9 +653,11 @@ def analyser_fichiers(
 
                     nombre_traite += 1
 
+                    pourcentage = nombre_traite / nombre_total * 100
                     statut.text(
                         f"ZIP {fichier_zip.name} : "
-                        f"{nombre_traite}/{nombre_total} — "
+                        f"{nombre_traite}/{nombre_total} "
+                        f"({pourcentage:.1f} %) — "
                         f"{info.filename}"
                     )
 
@@ -714,7 +733,7 @@ def analyser_fichiers(
     barre.progress(1.0)
 
     statut.text(
-        f"Terminé : {nombre_reussi} image(s) analysée(s), "
+        f"Terminé : 100 % — {nombre_reussi} image(s) analysée(s), "
         f"{nombre_erreur} erreur(s)."
     )
 
