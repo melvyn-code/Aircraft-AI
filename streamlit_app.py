@@ -1114,6 +1114,3 @@ st.markdown(
 st.caption(
     "Powered by Python · YOLO · ResNet50 · Streamlit"
 )
-st.caption(
-    "Powered by Python · YOLO · ResNet50 · Streamlit"
-)
